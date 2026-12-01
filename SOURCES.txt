@@ -12,6 +12,10 @@ Upstream projects
 https://github.com/agalakhov/captdriver
 https://github.com/mounaiban/captdriver
 
+Large-page transfer and buffer status are based on the CAPT wire captures
+documented in sections 2.18 through 2.20 of the LBP3000 protocol notes:
+https://github.com/ValdikSS/captdriver/blob/892f320c019974a5b737e000fcc2c8582264a131/info/lbp3000-protocol.md
+
 The standard page dimensions in app/pages.py reference the measurements at
 https://github.com/mounaiban/captdriver/wiki/SPECS:-Page-Parameters-Reference-Output-Sizes
 That wiki is published under CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/

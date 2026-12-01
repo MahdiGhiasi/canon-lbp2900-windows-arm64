@@ -1,15 +1,17 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Windows ARM64 adaptation, modified 2026-11-20.
+# Windows ARM64 adaptation, modified 2026-12-01.
 """Show the local print queue and let the user manage jobs waiting for USB."""
 from datetime import datetime
 from pathlib import Path
 import socket
+import sqlite3
 import subprocess
 import sys
 import tkinter as tk
 from tkinter import messagebox, ttk
 
-from spool import PORT, job_files, move_job, printer_status, read_status
+from spool import PORT, job_files, printer_status, read_status
+from ipp_codec import IppError
 import ipp_jobs as ledger
 
 
@@ -37,7 +39,13 @@ def refresh():
         when = datetime.fromisoformat(state['last_printed']).strftime('%x %X')
         n = state['pages']
         last.set(f'Last completed: {when}   ({n} page{"s" if n != 1 else ""})')
-    paths = sorted(job_files('active') + job_files('pending') + job_files('held'))
+    try:
+        states = ledger.unfinished()
+    except sqlite3.OperationalError:  # The helper may still be starting.
+        root.after(1200, refresh)
+        return
+    paths = sorted(path for stage, number in [('active', 5), ('pending', 3), ('held', 4)]
+                   for path in job_files(stage) if states.get(path.name.partition('.')[0]) == number)
     if paths != shown:
         shown[:] = paths
         jobs.delete(0, tk.END)
@@ -76,14 +84,11 @@ def change_job(retry_it):
         return
     try:
         if retry_it:
-            ledger.mark(path.name.split('.')[0], 3)
-            move_job(path, 'pending')
+            ledger.retry_held(path)
         else:
-            path.unlink()
-            ledger.mark(path.name.split('.')[0], 7, 'Canceled')
-        path.with_suffix('.txt').unlink(missing_ok=True)
-    except FileNotFoundError:
-        pass
+            ledger.cancel(path.name.partition('.')[0])
+    except (IppError, OSError, sqlite3.Error) as exc:
+        messagebox.showinfo('Canon LBP2900', str(exc), parent=root)
 
 
 if __name__ == '__main__':

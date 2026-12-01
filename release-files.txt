@@ -42,6 +42,9 @@ scripts/verify_release.py
 setup/requirements.txt
 setup/wheels/pillow-13.0.0-cp312-cp312-win_arm64.whl
 setup/wheels/pypdfium2-5.14.0-py3-none-win_arm64.whl
+tests/test_capt_streaming.py
+tests/test_install.py
 tests/test_protocol.py
+tests/test_queue_recovery.py
 tests/test_uninstall.py
 uninstall.ps1

@@ -105,9 +105,9 @@ class ProtocolTests(unittest.TestCase):
                 self.assertEqual(code, 413)
 
     def test_ambiguous_length_closes_connection(self):
-        body = message(p.OP_CREATE_JOB)
-        code, data = self.request(body, {'Transfer-Encoding': 'chunked',
-                                       'Content-Length': str(len(body))})
+        # Rejection is decided from the headers. Sending a body after rejection
+        # can reset the socket before Windows delivers the error response.
+        code, data = self.request(b'', {'Transfer-Encoding': 'chunked', 'Content-Length': '100'})
         self.assertEqual(code, 200)
         self.assertEqual(p.decode_request(data).operation, p.STATUS_BAD_REQUEST)
         self.assertEqual(len(ledger.recent()), 0)

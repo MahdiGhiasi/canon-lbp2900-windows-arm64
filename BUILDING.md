@@ -25,7 +25,7 @@ python -B -m unittest discover -s tests -v
 
 The tests use temporary directories, a separate loopback server, and synthetic document bytes. They exercise IPP requests, offline status, malformed requests, browser rejection, input-size limits, and queue limits. They leave the installed printer queue and USB device outside the test environment. Physical printing requires Windows ARM64 and the printer.
 
-On Windows, the suite also exercises uninstall using temporary application folders and shortcuts, with mocked printer and process operations. The NTFS junction case runs where the test environment permits creating junctions. GitHub CI includes a Windows job for these checks.
+The CAPT tests simulate a printer with limited buffer space and independently advancing page counters. Queue tests use temporary spool files and SQLite databases to check cancellation, recovery, and file locks. Windows also exercises registration, upgrades, and uninstall with mocked printer operations. The NTFS junction case requires permission to create junctions. The raster geometry test uses the Windows ARM64 rendering runtime.
 
 Build a distributable ZIP with the following command.
 

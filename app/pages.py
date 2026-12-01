@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Windows ARM64 adaptation, modified 2026-11-20.
+# Windows ARM64 adaptation, modified 2026-12-01.
 """Turn Windows spool PDFs into 600 dpi monochrome CAPT bands."""
 import ctypes as c
 from dataclasses import dataclass
@@ -70,8 +70,11 @@ def raster_images(path):
         media = select_media(w, h)
         if w > h:
             img = img.transpose(Image.Transpose.ROTATE_270)
-        factor = min(media.width / img.width, media.height / img.height)
-        size = (round(img.width * factor), round(img.height * factor))
+            w, h = h, w
+        # PWG can specify different horizontal and vertical resolutions.
+        # Fit the physical page dimensions (points) to the device's square dots.
+        factor = min(media.width / w, media.height / h)
+        size = (max(1, round(w * factor)), max(1, round(h * factor)))
         if img.size != size:
             img = img.resize(size, Image.Resampling.LANCZOS)
         yield media, img

@@ -10,8 +10,9 @@ also install Microsoft's App Installer if WinGet is missing. Internet access is
 needed for those downloads. The ZIP includes the two ARM64 rendering libraries.
 Setup starts the print helper and registers and checks the monochrome printer.
 You can run Install.cmd again after an interrupted installation.
-To update an existing PC, run the new Install.cmd. If the previous helper
-is busy, setup installs the files and activates them at the next sign-in.
+To update an existing PC, run the new Install.cmd. When printing is busy,
+Python changes take effect at the next sign-in or the next idle setup run.
+If the native encoder changes, finish the queued jobs and rerun Install.cmd.
 
 Printing
 Turn on the printer, connect its USB cable, and select "Canon LBP2900"

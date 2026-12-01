@@ -36,7 +36,7 @@ When the printer is switched off or unplugged, its queue reports Offline. It ret
 
 Open **Canon LBP2900 Print Status** from Start to see waiting or interrupted jobs. Waiting documents print when the device returns. An interrupted job is held for review. Retrying starts from its first page, which can repeat pages that already printed.
 
-To update, extract a new package and run **Install.cmd** again. Setup restarts an idle helper. A busy helper uses the updated files at the next sign-in, or after another setup run when printing is idle.
+To update, extract a new package and run **Install.cmd** again. Setup restarts an idle helper. If printing is busy, a Python update takes effect at the next sign-in or the next idle setup run. If the native encoder itself changes, finish the queued jobs and rerun **Install.cmd** to apply that update.
 
 If setup reports an error, its window stays open with the reason. The helper log and local job files are under **%LOCALAPPDATA%\CanonLBP2900**. This directory can contain document content, titles, and personal paths. See the privacy and security notes before sharing diagnostics. [Security and privacy](SECURITY.md)
 

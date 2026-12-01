@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Windows ARM64 adaptation, modified 2026-11-20.
+# Windows ARM64 adaptation, modified 2026-12-01.
 """Local IPP endpoint for the inbox Windows IPP class driver."""
 import http.server
 import logging
@@ -15,7 +15,7 @@ from pathlib import Path
 import ipp_codec as p
 import ipp_jobs as ledger
 from ipp_profile import FORMATS, HELPER_VERSION, IPP_PORT, URI, attributes, uptime
-from spool import JOBS, ROOT, job_files, move_job, read_status
+from spool import JOBS, ROOT, read_status
 
 log = logging.getLogger('canon')
 delivery = threading.Lock()
@@ -66,11 +66,11 @@ def validate(req):
 def submit(job, doc, wake):
     with delivery:
         current = ledger.get(job['id'])
-        if current['state'] == 7:
-            raise p.IppError(p.STATUS_NOT_POSSIBLE, 'The job was canceled')
+        if current is None or current['state'] in (7, 8):
+            raise p.IppError(p.STATUS_NOT_POSSIBLE, 'The job was canceled or aborted')
         if current['submitted']:
             return current
-        if current['state'] in (8, 9):
+        if current['state'] == 9:
             raise p.IppError(p.STATUS_NOT_POSSIBLE, 'The job has already finished')
         start = doc.tell()
         sig = doc.read(5)
@@ -90,36 +90,22 @@ def submit(job, doc, wake):
         try:
             with part.open('wb') as out:
                 shutil.copyfileobj(doc, out, length=1024*1024)
+                size = out.tell()
                 out.flush()
                 os.fsync(out.fileno())
-            # Record the submission before publishing the file to the worker.
-            # A crash between these operations is recovered from the .part file.
-            ledger.mark(job['key'], 3)
-            ready = move_job(part, 'pending', suffix)
+            accepted = ledger.publish(part, suffix)
         except Exception:
             ledger.mark(job['key'], 8, 'Could not spool the print document')
-            part.unlink(missing_ok=True)
+            ledger.discard(part)
             raise
-        log.info('Received IPP job %d (%s, %d bytes)', job['id'], suffix, ready.stat().st_size)
+        log.info('Received IPP job %d (%s, %d bytes)', job['id'], suffix, size)
         wake.set()
-        return ledger.get(job['id'])
+        return accepted
 
 
 def cancel(job):
     with delivery:
-        current = ledger.get(job['id'])
-        if current['state'] in (5, 7, 8, 9):
-            raise p.IppError(p.STATUS_NOT_POSSIBLE, 'The job is already printing or finished')
-        if current['submitted']:
-            files = [x for x in JOBS.glob(job['key'] + '.*') if x.suffix in ('.pdf', '.pwg')]
-            if not files or files[0].name.split('.')[1] not in ('pending', 'held'):
-                raise p.IppError(p.STATUS_NOT_POSSIBLE, 'The job is already printing')
-            try:
-                files[0].unlink()
-            except FileNotFoundError:
-                raise p.IppError(p.STATUS_NOT_POSSIBLE, 'The job is already printing')
-            files[0].with_suffix('.txt').unlink(missing_ok=True)
-        ledger.mark(job['key'], 7, 'Canceled')
+        ledger.cancel(job['key'])
 
 
 def dispatch(req, data, wake):
@@ -127,8 +113,8 @@ def dispatch(req, data, wake):
         raise p.IppError(p.STATUS_VERSION_NOT_SUPPORTED, 'Use IPP 1.1 or 2.0')
     op = req.operation
     if op == p.OP_GET_PRINTER_ATTRIBUTES:
-        active = job_files('active')
-        group = attributes(len(job_files('pending')) + len(active), bool(active), read_status())
+        states = ledger.unfinished().values()
+        group = attributes(len(states), 5 in states, read_status())
         requested = req.group(p.TAG_OPERATION).get('requested-attributes')
         broad = {'all', 'printer-description', 'job-template', 'printer-status', 'media-col-database'}
         if requested and not broad.intersection(requested.values):
@@ -212,6 +198,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header('Content-Type', mime)
         self.send_header('Content-Length', str(len(body)))
+        if self.close_connection:
+            self.send_header('Connection', 'close')
         self.end_headers()
         self.wfile.write(body)
 

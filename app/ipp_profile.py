@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Windows ARM64 adaptation, modified 2026-11-20.
+# Windows ARM64 adaptation, modified 2026-12-01.
 """IPP attributes of the local USB LBP2900."""
 import time
 import uuid
@@ -10,7 +10,7 @@ from spool import printer_status
 IPP_PORT = 16319
 URI = f'ipp://127.0.0.1:{IPP_PORT}/ipp/print'
 MODEL = 'Canon LBP2900'
-HELPER_VERSION = 'CanonUSB/3'
+HELPER_VERSION = 'CanonUSB/5'
 DEVICE_UUID = uuid.uuid5(uuid.NAMESPACE_DNS, f'{socket.gethostname()}.canon-lbp2900.usb')
 START = time.monotonic()
 FORMATS = ['application/pdf', 'image/pwg-raster', 'application/octet-stream']

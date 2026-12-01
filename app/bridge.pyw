@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Windows ARM64 adaptation, modified 2026-11-20.
+# Windows ARM64 adaptation, modified 2026-12-01.
 """Host the Windows IPP queue on loopback and deliver its documents over USB."""
+from contextlib import closing
 import logging
 from logging.handlers import RotatingFileHandler
 import threading
@@ -8,7 +9,7 @@ import time
 
 from capt import Capt
 from pages import pages
-from spool import JOBS, PORT, ROOT, job_files, move_job, read_status, update_status, write_status
+from spool import JOBS, PORT, ROOT, read_status, update_status, write_status
 from usbprinter import UsbPrinter, device_path
 from ipp_server import Handler, Server
 import ipp_jobs as ledger
@@ -41,7 +42,7 @@ def monitor_usb():
             if now >= next_probe and usb_lock.acquire(blocking=False):
                 try:
                     with UsbPrinter(path, timeout_ms=1500) as usb:
-                        state = 'no-paper' if Capt(usb).status().paper_out else 'online'
+                        state = Capt(usb).status().condition
                 except OSError:
                     state = 'unresponsive'
                 finally:
@@ -66,76 +67,51 @@ def monitor_usb():
 
 def print_next(pending):
     active = None
-    key = pending.name.split('.')[0]
     try:
         with UsbPrinter() as usb:
             printer = Capt(usb, write_status)
-            if printer.status().paper_out:
-                write_status('Waiting for paper. Load the tray and press the paper button.')
+            condition = printer.status().condition
+            if condition != 'online':
+                update_status(usb=condition)
                 return False
-            try:
-                active = move_job(pending, 'active')
-            except FileNotFoundError:  # Canceled from the status window.
+            active = ledger.claim(pending)
+            if active is None:
                 return True
-            ledger.mark(key, 5)
             write_status('Preparing the print job')
-            count = printer.print_document(pages(active))
-            ledger.mark(key, 9, pages=count)
-            active.unlink()
-            active = None
-            write_status('Ready', pages_completed=count)
-            return True
+            # A failed USB transfer can leave the renderer suspended at a
+            # yield. Release its Windows file handle before holding the job.
+            with closing(pages(active)) as rendered:
+                count = printer.print_document(rendered)
     except Exception as exc:
         if active is None:
             write_status(f'Waiting for the printer. {exc}')
             return False
         log.exception('Print job paused')
-        held = move_job(active, 'held')
-        held.with_suffix('.txt').write_text(str(exc), encoding='utf-8')
-        ledger.mark(key, 4, exc)
+        ledger.hold(active, exc)
         write_status('Job held. Open Canon LBP2900 Print Status for details.')
         return True
+    # Hardware completion is final, even if Windows is still scanning the file.
+    ledger.finish(active, count)
+    write_status('Ready', pages_completed=count)
+    return True
 
 
 def worker():
     while True:
         try:
             wake.clear()
-            pending = job_files('pending')
+            pending = ledger.pending_documents()
             if pending and read_status().get('usb') == 'online':
                 with usb_lock:
                     if print_next(pending[0]):
                         continue
             if not pending:
                 msg = 'A job is held. Open Canon LBP2900 Print Status for details.'
-                write_status(msg if job_files('held') else 'Ready')
+                write_status(msg if 4 in ledger.unfinished().values() else 'Ready')
             wake.wait(3)
         except Exception:
             log.exception('Print worker will retry')
             time.sleep(3)
-
-
-def recover():
-    for interrupted in job_files('active'):
-        key = interrupted.name.split('.')[0]
-        if ledger.is_complete(key):
-            interrupted.unlink()
-            continue
-        held = move_job(interrupted, 'held')
-        message = 'The helper stopped during printing.'
-        held.with_suffix('.txt').write_text(message, encoding='utf-8')
-        ledger.mark(key, 4, message)
-    for part in JOBS.glob('*.part'):
-        # Only files marked submitted in the database were fully flushed.
-        key = part.name.split('.')[0]
-        with ledger.database() as db:
-            job = db.execute('SELECT submitted FROM jobs WHERE key=?', (key,)).fetchone()
-        if job and job['submitted']:
-            with part.open('rb') as file:
-                suffix = '.pdf' if file.read(5) == b'%PDF-' else '.pwg'
-            move_job(part, 'pending', suffix)
-        else:
-            part.unlink()
 
 
 def serve():
@@ -154,7 +130,7 @@ def serve():
         log.addHandler(handler)
         log.setLevel(logging.INFO)
         ledger.initialize()
-        recover()
+        ledger.pending_documents(startup=True)
         server.wake = wake
         update_status(usb='checking', job_message='Ready')
         threading.Thread(target=monitor_usb, daemon=True, name='Canon USB status').start()

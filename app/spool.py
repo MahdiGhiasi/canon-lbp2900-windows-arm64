@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Windows ARM64 adaptation, modified 2026-11-20.
+# Windows ARM64 adaptation, modified 2026-12-01.
 """On-disk queue shared by the Canon USB helper and its status window."""
 from datetime import datetime
 import json
@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import threading
 import time
+from capt import DEVICE_MESSAGES
 
 ROOT = Path(os.environ['LOCALAPPDATA']) / 'CanonLBP2900'
 JOBS = ROOT / 'jobs'
@@ -16,6 +17,7 @@ PORT = 16319
 _status_lock = threading.Lock()
 
 USB_MESSAGES = {
+    **DEVICE_MESSAGES,
     'disconnected': ('shutdown-error', 'Offline. Turn on the Canon LBP2900 and connect its USB cable.'),
     'unresponsive': ('timed-out-error', 'Offline. The Canon LBP2900 is not responding over USB.'),
     'checking': ('other-error', 'Checking the Canon USB connection.'),
@@ -43,8 +45,11 @@ def printer_status(state):
     if usb in USB_MESSAGES:
         return USB_MESSAGES[usb]
     message = state.get('job_message', state.get('message', 'Ready'))
-    if message.startswith(('Waiting for paper', 'Load paper')) or (usb == 'no-paper' and message == 'Ready'):
-        return 'media-empty-error', 'Load paper in the Canon printer and press its paper button.'
+    for reason, text in DEVICE_MESSAGES.values():
+        if message == text:
+            return reason, text
+    if message.startswith(('Waiting for paper', 'Load paper')):
+        return DEVICE_MESSAGES['no-paper']
     if message.startswith('Waiting for the printer'):
         return 'timed-out-error', message
     return 'none', message
